@@ -5,6 +5,13 @@ use tauri::{Manager, Url, Webview, Wry};
 
 use crate::commands::AppState;
 
+/// Schema und Host, unter denen Tauri die Oberfläche ausliefert.
+const APP_ORIGIN: (&str, &str) = if cfg!(windows) {
+    ("http", "tauri.localhost")
+} else {
+    ("tauri", "localhost")
+};
+
 #[derive(Debug, PartialEq, Eq)]
 enum Target {
     App,
@@ -34,9 +41,10 @@ fn is_allowed(webview: &Webview, url: &Url) -> bool {
 }
 
 fn classify(url: &Url, dev_url: Option<&Url>) -> Target {
-    let is_app_origin = url.scheme() == "tauri"
-        || url.host_str() == Some("tauri.localhost")
-        || dev_url.is_some_and(|dev| dev.origin() == url.origin());
+    // Anderes Schema oder anderer Port führt zu einem fremden Server auf diesem Rechner.
+    let is_packaged_app = (url.scheme(), url.host_str()) == (APP_ORIGIN.0, Some(APP_ORIGIN.1))
+        && url.port().is_none();
+    let is_app_origin = is_packaged_app || dev_url.is_some_and(|dev| dev.origin() == url.origin());
     if is_app_origin {
         return match url.path() {
             "" | "/" | "/index.html" => Target::App,
@@ -60,15 +68,33 @@ mod tests {
 
     #[test]
     fn allows_only_the_app_page_in_the_window() {
+        let (scheme, host) = APP_ORIGIN;
+        let app = format!("{scheme}://{host}");
         for url in [
-            "tauri://localhost",
-            "tauri://localhost/index.html",
-            "http://tauri.localhost/",
+            app.as_str(),
+            &format!("{app}/index.html"),
             "http://127.0.0.1:1430/",
         ] {
             assert_eq!(target(url), Target::App, "{url}");
         }
-        assert_eq!(target("tauri://localhost/andere.md"), Target::Blocked);
+        assert_eq!(target(&format!("{app}/andere.md")), Target::Blocked);
+    }
+
+    #[test]
+    fn does_not_mistake_local_servers_for_the_app() {
+        for url in [
+            "https://tauri.localhost/",
+            "https://tauri.localhost:8443/index.html",
+            "http://tauri.localhost:8080/",
+            "http://127.0.0.1:1431/",
+        ] {
+            assert_eq!(target(url), Target::External, "{url}");
+        }
+        // Die Adresse des jeweils anderen Systems gehört auch nicht zur App.
+        #[cfg(windows)]
+        assert_eq!(target("tauri://localhost/"), Target::Blocked);
+        #[cfg(not(windows))]
+        assert_eq!(target("http://tauri.localhost/"), Target::External);
     }
 
     #[test]

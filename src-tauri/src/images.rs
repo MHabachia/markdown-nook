@@ -6,7 +6,10 @@ use std::path::{Component, Path, PathBuf};
 use tauri::http::{header, Request, Response, StatusCode};
 use tauri::Url;
 
+use crate::document;
+
 pub const SCHEME: &str = "document-image";
+const MAX_SIZE: u64 = 50 * 1024 * 1024;
 
 pub fn respond(document: Option<&Path>, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     let image = document
@@ -34,7 +37,11 @@ fn requested_path(uri: &str) -> Option<String> {
 fn load(document: &Path, relative: &str) -> Option<(Vec<u8>, &'static str)> {
     let path = resolve(document, relative)?;
     let mime = mime_type(&path)?;
-    Some((fs::read(path).ok()?, mime))
+    // Das Lesen einer Pipe würde endlos warten.
+    if !fs::metadata(&path).ok()?.is_file() {
+        return None;
+    }
+    Some((document::read_limited(&path, MAX_SIZE).ok()??, mime))
 }
 
 /// Liefert den Pfad nur, wenn er auch nach Auflösen von `..` und Verknüpfungen
@@ -122,6 +129,18 @@ mod tests {
         for name in ["daten.txt", "ohne-endung", "fehlt.png", "", "."] {
             assert!(load(&document, name).is_none(), "{name}");
         }
+    }
+
+    #[test]
+    fn rejects_folders_and_too_large_images() {
+        let dir = TestDir::new("images-limit");
+        let document = dir.file("notiz.md");
+        fs::create_dir(dir.file("ordner.png")).unwrap();
+        let large = fs::File::create(dir.file("gross.png")).unwrap();
+        large.set_len(MAX_SIZE + 1).unwrap();
+
+        assert!(load(&document, "ordner.png").is_none());
+        assert!(load(&document, "gross.png").is_none());
     }
 
     #[test]

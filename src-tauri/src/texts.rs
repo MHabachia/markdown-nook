@@ -55,6 +55,8 @@ pub struct Texts {
     pub not_opened: &'static str,
     pub not_saved: &'static str,
     pub not_utf8: &'static str,
+    /// Nennt die Grenze aus `document::MAX_SIZE`.
+    pub file_too_large: &'static str,
     pub not_found: &'static str,
     pub permission_denied: &'static str,
 
@@ -102,6 +104,7 @@ const GERMAN: Texts = Texts {
     not_opened: "Die Datei konnte nicht geöffnet werden:",
     not_saved: "Die Datei konnte nicht gespeichert werden:",
     not_utf8: "Sie ist kein UTF-8-Text.",
+    file_too_large: "Sie ist größer als 20 MB.",
     not_found: "Datei oder Ordner wurde nicht gefunden.",
     permission_denied: "Die Berechtigung fehlt.",
 
@@ -150,6 +153,7 @@ const ENGLISH: Texts = Texts {
     not_opened: "The file could not be opened:",
     not_saved: "The file could not be saved:",
     not_utf8: "It is not UTF-8 text.",
+    file_too_large: "It is larger than 20 MB.",
     not_found: "The file or folder was not found.",
     permission_denied: "Permission denied.",
 

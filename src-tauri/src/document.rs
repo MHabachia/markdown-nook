@@ -1,12 +1,14 @@
 //! Laden und Speichern von Textdateien, unabhängig von Oberfläche und Tauri.
 
-use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::fs::{self, File, OpenOptions, Permissions};
+use std::io::{self, Read, Write};
 use std::path::Path;
 
 use crate::texts::Texts;
 
 const BOM: &str = "\u{feff}";
+/// Größere Dateien würden die Oberfläche blockieren. Die Zahl steht auch in `texts.rs`.
+const MAX_SIZE: u64 = 20 * 1024 * 1024;
 
 /// Eigenschaften der Datei, die der Editor nicht anzeigt, aber beim Speichern erhält.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -18,6 +20,7 @@ pub struct Format {
 #[derive(Debug)]
 pub enum DocumentError {
     NotUtf8,
+    TooLarge,
     Read(io::Error),
     Write(io::Error),
 }
@@ -26,6 +29,7 @@ impl DocumentError {
     pub fn message(&self, texts: &Texts) -> String {
         match self {
             Self::NotUtf8 => format!("{} {}", texts.not_opened, texts.not_utf8),
+            Self::TooLarge => format!("{} {}", texts.not_opened, texts.file_too_large),
             Self::Read(error) => format!("{} {}", texts.not_opened, describe(error, texts)),
             Self::Write(error) => format!("{} {}", texts.not_saved, describe(error, texts)),
         }
@@ -42,7 +46,18 @@ pub fn describe(error: &io::Error, texts: &Texts) -> String {
 
 /// Liest eine Datei, siehe `decode`.
 pub fn load(path: &Path) -> Result<(String, Format), DocumentError> {
-    decode(fs::read(path).map_err(DocumentError::Read)?)
+    let bytes = read_limited(path, MAX_SIZE)
+        .map_err(DocumentError::Read)?
+        .ok_or(DocumentError::TooLarge)?;
+    decode(bytes)
+}
+
+/// Liefert `None`, wenn die Datei größer als `limit` Byte ist.
+pub fn read_limited(path: &Path, limit: u64) -> io::Result<Option<Vec<u8>>> {
+    let mut bytes = Vec::new();
+    // Begrenzt das Lesen selbst, weil die Datei seit einer Abfrage der Größe wachsen kann.
+    File::open(path)?.take(limit + 1).read_to_end(&mut bytes)?;
+    Ok((bytes.len() as u64 <= limit).then_some(bytes))
 }
 
 /// Ersetzt die Datei erst, wenn der neue Inhalt vollständig geschrieben ist.
@@ -97,10 +112,7 @@ fn replace_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
     };
 
     let temporary = target.with_file_name(format!(".markdown-editor-{}.tmp", std::process::id()));
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temporary)?;
+    let mut file = create_temporary(&temporary, permissions.as_ref())?;
 
     let result = (|| {
         file.write_all(bytes)?;
@@ -117,6 +129,21 @@ fn replace_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
         let _ = fs::remove_file(&temporary);
     }
     result
+}
+
+/// Mit `permissions` ist die Datei schon beim Anlegen nicht offener als das Original.
+/// Sonst könnten andere Nutzer den Inhalt lesen, bevor die Rechte gesetzt sind.
+fn create_temporary(path: &Path, permissions: Option<&Permissions>) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    if let Some(permissions) = permissions {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        options.mode(permissions.mode() & 0o777);
+    }
+    #[cfg(not(unix))]
+    let _ = permissions;
+    options.open(path)
 }
 
 #[cfg(test)]
@@ -156,6 +183,33 @@ mod tests {
             decode(vec![0x66, 0xfc, 0x72]),
             Err(DocumentError::NotUtf8)
         ));
+    }
+
+    #[test]
+    fn rejects_only_files_above_the_limit() {
+        let dir = TestDir::new("limit");
+        let path = dir.file("text.md");
+        fs::write(&path, "12345").unwrap();
+        assert_eq!(read_limited(&path, 5).unwrap(), Some(b"12345".to_vec()));
+        assert_eq!(read_limited(&path, 4).unwrap(), None);
+
+        File::create(&path).unwrap().set_len(MAX_SIZE + 1).unwrap();
+        let error = load(&path).unwrap_err();
+        assert_eq!(
+            error.message(Language::En.texts()),
+            "The file could not be opened: It is larger than 20 MB."
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn creates_the_temporary_file_with_restricted_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = TestDir::new("temporary");
+        let path = dir.file("neu.tmp");
+        let file = create_temporary(&path, Some(&Permissions::from_mode(0o600))).unwrap();
+        assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o600);
     }
 
     #[test]

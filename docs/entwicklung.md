@@ -90,6 +90,8 @@ samt Lockfiles anpassen, dann auf `main`, mit der neuen Version statt `X.Y.Z`:
 git tag vX.Y.Z && git push origin vX.Y.Z
 ```
 
+Vor dem Signieren wartet der Lauf auf deine Freigabe in der GitHub-Umgebung `release`.
+
 Vorabversionen erreichen niemanden über die Update-Suche. Nach der Prüfung von Hand wird das Update so an
 alle verteilt:
 
@@ -115,8 +117,8 @@ neuen App-Version zu den Nutzern.
 
 Updates sind signiert. Der öffentliche Schlüssel steht in `src-tauri/tauri.conf.json`, der private liegt
 **nur** als Secret `TAURI_SIGNING_PRIVATE_KEY` (Passwort: `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`) bei GitHub und
-in einer sicheren Kopie außerhalb des Repositorys. Geht er verloren, bekommen installierte Apps keine Updates
-mehr. Einmalig erzeugen:
+in einer sicheren Kopie außerhalb des Repositorys. Die beiden Secrets liegen in der Umgebung `release`, nicht auf
+Repository-Ebene. Geht der private Schlüssel verloren, bekommen installierte Apps keine Updates mehr. Einmalig erzeugen:
 
 ```bash
 npx tauri signer generate -w ~/.tauri/markdown-nook.key

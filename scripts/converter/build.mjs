@@ -1,6 +1,7 @@
 /**
  * Stellt den mitgelieferten Konverter zusammen: Python und MarkItDown mit allen Bibliotheken,
- * in festen Versionen und mit geprüften Prüfsummen. Ergebnis: `src-tauri/converter/`.
+ * in festen Versionen und mit geprüften Prüfsummen, dazu das Skript für den Aufruf.
+ * Ergebnis: `src-tauri/converter/`.
  * Aufruf: node scripts/converter/build.mjs
  */
 import { execFileSync } from "node:child_process";
@@ -32,6 +33,7 @@ const PLATFORMS = {
 const UNUSED = /^(ensurepip|idlelib|tkinter|turtledemo|test|config-.*|EXTERNALLY-MANAGED)$/;
 
 const here = fileURLToPath(new URL(".", import.meta.url));
+const script = fileURLToPath(new URL("../../src-tauri/python/convert.py", import.meta.url));
 const folder = fileURLToPath(new URL("../../src-tauri/converter", import.meta.url));
 
 function keepOnly(path, pattern) {
@@ -89,6 +91,7 @@ async function build() {
   const library = join(folder, platform.library);
   removeUnused(library);
   for (const [path, pattern] of Object.entries(platform.keep)) keepOnly(join(folder, path), pattern);
+  cpSync(script, join(folder, "convert.py"));
   cpSync(join(here, "licenses"), join(folder, "licenses"), { recursive: true });
   // Vorübersetzt startet Python schneller. Ohne Zeitstempel gilt das auch nach dem Kopieren.
   run("-m", "compileall", "-q", "-j", "0", "-s", folder, "--invalidation-mode", "unchecked-hash", library);

@@ -90,7 +90,9 @@ Statuszeile behält den bisherigen Text.
 - Das Layout geht teilweise verloren, eingebettete Bilder werden nicht übernommen.
 - Bei PowerPoint steht vor jeder Folie ein Kommentar wie `<!-- Slide number: 1 -->`, den die Vorschau als Text zeigt.
 - Eingescannte PDF-Dateien ohne Textebene ergeben keinen Text.
-- Nach 2 Minuten oder bei mehr als 20 MB Ergebnis bricht der Import ab.
+- Der Inhalt muss zur Dateiendung passen, und die Datei darf höchstens 100 MB groß sein.
+- Nach 2 Minuten, bei mehr als 2 GB Arbeitsspeicher oder mehr als 20 MB Ergebnis bricht der Import ab. Das kann
+  sehr große Excel-Dateien betreffen.
 
 ### Einstellungen
 
@@ -127,7 +129,8 @@ Markdown-Dateien können aus fremden Quellen stammen. Deshalb gilt:
 - Auf Dateien greift nur der Rust-Teil zu: auf solche, die im Dialog oder über das Betriebssystem
   geöffnet wurden, und auf Bilder aus dem Ordner der geöffneten Datei.
 - Beim Import liest MarkItDown die gewählte Datei als eigener Prozess mit den Rechten des Nutzers, ohne
-  Sandbox. Dateien aus unsicheren Quellen daher besser nicht importieren und die App aktuell halten.
+  Sandbox. Format, Größe, Zeit und Arbeitsspeicher sind begrenzt. Dateien aus unsicheren Quellen trotzdem besser
+  nicht importieren und die App aktuell halten.
 - Links öffnen nur mit `http`, `https` und `mailto`, und zwar im Standardprogramm.
 
 ## Entwicklung

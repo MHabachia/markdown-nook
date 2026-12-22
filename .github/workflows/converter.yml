@@ -6,6 +6,7 @@ on:
     paths:
       - .github/workflows/converter.yml
       - scripts/converter/**
+      - src-tauri/python/**
       - src-tauri/src/convert.rs
       - src-tauri/tauri.release.conf.json
       - src-tauri/windows/**

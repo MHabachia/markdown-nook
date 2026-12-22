@@ -1,7 +1,8 @@
 //! Umwandlung anderer Formate nach Markdown mit dem mitgelieferten Programm
-//! MarkItDown, unabhängig von Oberfläche und Tauri. Den Ordner mit Python und
-//! allen Bibliotheken baut `scripts/converter/build.mjs`.
+//! MarkItDown, unabhängig von Oberfläche und Tauri. Den Ordner mit Python, allen
+//! Bibliotheken und dem Skript `python/convert.py` baut `scripts/converter/build.mjs`.
 
+use std::env;
 use std::fs::File;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -18,11 +19,13 @@ pub const EXTENSIONS: &[&str] = &["docx", "pptx", "xlsx", "pdf"];
 
 pub const LIMITS: Limits = Limits {
     time: Duration::from_secs(120),
+    input: 100 * 1024 * 1024,
+    memory: 2 * 1024 * 1024 * 1024,
     output: 20 * 1024 * 1024,
 };
 
-/// Für Fehlerausgaben und die Version reicht ein Teil.
-const MAX_MESSAGE_OUTPUT: usize = 1024 * 1024;
+/// Für die Version reicht ein Teil der Ausgabe.
+const MAX_VERSION_OUTPUT: usize = 1024;
 /// Beim ersten Start nach Installation oder Update prüft das System alle Dateien.
 const VERSION_TIME: Duration = Duration::from_secs(60);
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
@@ -32,13 +35,29 @@ const FOLDER: &str = "converter";
 const PYTHON: &str = "python.exe";
 #[cfg(not(windows))]
 const PYTHON: &str = "bin/python3.13";
+const SCRIPT: &str = "convert.py";
 /// `-I` schließt Pakete und Einstellungen des Nutzers aus. `-B` verhindert neue Dateien im
 /// App-Ordner, sie würden auf dem Mac die Signatur der App ungültig machen.
-const MARKITDOWN: [&str; 6] = ["-I", "-B", "-X", "utf8", "-m", "markitdown"];
+const PYTHON_OPTIONS: [&str; 4] = ["-I", "-B", "-X", "utf8"];
+
+/// Mehr gibt der Prozess von der Umgebung nicht weiter. Ohne diese Angaben startet Python
+/// unter Windows nicht zuverlässig oder findet keinen Ordner für temporäre Dateien.
+#[cfg(windows)]
+const ENVIRONMENT: &[&str] = &["SystemRoot", "TEMP", "TMP"];
+#[cfg(not(windows))]
+const ENVIRONMENT: &[&str] = &[];
+
+// Rückgabewerte von `convert.py`.
+const EXIT_UNSUPPORTED: i32 = 65;
+const EXIT_MEMORY: i32 = 77;
 
 #[derive(Clone, Copy)]
 pub struct Limits {
     pub time: Duration,
+    /// Größe der Ausgangsdatei in Byte. Die Zahl steht auch in `texts.rs`.
+    pub input: u64,
+    /// Arbeitsspeicher des Prozesses in Byte.
+    pub memory: u64,
     /// Größe des Ergebnisses in Byte.
     pub output: usize,
 }
@@ -47,6 +66,8 @@ pub struct Limits {
 pub enum ConvertError {
     NotFound,
     Unsupported,
+    InputTooLarge,
+    Memory,
     Timeout,
     TooLarge,
     Empty,
@@ -60,6 +81,8 @@ impl ConvertError {
         let reason = match self {
             Self::NotFound => texts.converter_missing.into(),
             Self::Unsupported => texts.unsupported.into(),
+            Self::InputTooLarge => texts.import_too_large.into(),
+            Self::Memory => texts.needs_too_much_memory.into(),
             Self::Timeout => texts.timeout.into(),
             Self::TooLarge => texts.too_large.into(),
             Self::Empty => texts.no_text.into(),
@@ -71,9 +94,29 @@ impl ConvertError {
     }
 }
 
+/// Python und das Skript, das MarkItDown aufruft.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Program {
+    python: PathBuf,
+    script: PathBuf,
+}
+
+impl Program {
+    fn in_folder(folder: &Path) -> Self {
+        Self {
+            python: folder.join(PYTHON),
+            script: folder.join(SCRIPT),
+        }
+    }
+
+    fn is_complete(&self) -> bool {
+        self.python.is_file() && self.script.is_file()
+    }
+}
+
 /// Eine gewählte Datei und der Prozess, der sie umwandelt.
 pub struct Import {
-    program: PathBuf,
+    program: Program,
     path: PathBuf,
     extension: &'static str,
     cancelled: AtomicBool,
@@ -81,7 +124,7 @@ pub struct Import {
 }
 
 impl Import {
-    pub fn new(program: PathBuf, path: PathBuf) -> Result<Self, ConvertError> {
+    pub fn new(program: Program, path: PathBuf) -> Result<Self, ConvertError> {
         let extension = known_extension(&path).ok_or(ConvertError::Unsupported)?;
         Ok(Self {
             program,
@@ -101,20 +144,22 @@ impl Import {
     /// Liefert den Text oder `None`, wenn die Umwandlung abgebrochen wurde.
     pub fn convert(&self, limits: Limits) -> Result<Option<String>, ConvertError> {
         let input = File::open(&self.path).map_err(ConvertError::Read)?;
-        let Some((output, errors)) = self.start(input, limits)? else {
+        if input.metadata().map_err(ConvertError::Read)?.len() > limits.input {
+            return Err(ConvertError::InputTooLarge);
+        }
+        let Some(output) = self.start(input, limits)? else {
             return Ok(None);
         };
         let Some(status) = self.wait(limits.time)? else {
             return Ok(None);
         };
         let output = finish(output)?;
-        let errors = finish(errors)?;
 
         if output.len() > limits.output {
             return Err(ConvertError::TooLarge);
         }
         if !status.success() {
-            return Err(classify(&String::from_utf8_lossy(&errors)));
+            return Err(classify(status));
         }
         let (text, _) = document::decode(output).map_err(|_| ConvertError::Failed)?;
         let text = text.trim_start_matches('\n').trim_end();
@@ -131,15 +176,16 @@ impl Import {
         }
     }
 
-    fn start(&self, input: File, limits: Limits) -> Result<Option<(Reader, Reader)>, ConvertError> {
+    fn start(&self, input: File, limits: Limits) -> Result<Option<Reader>, ConvertError> {
         let mut command = command(&self.program);
         // Die Datei kommt über die Standardeingabe. So kann ihr Name nie als Option
         // oder Internetadresse gelten.
         command
-            .args(["-x", &format!(".{}", self.extension)])
+            .arg(format!(".{}", self.extension))
+            .arg(limits.memory.to_string())
             .stdin(input)
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+            .stderr(Stdio::null());
 
         // Die Sperre gilt bis zum Eintragen, damit `cancel` keinen Prozess verpasst.
         let mut slot = self.child();
@@ -148,11 +194,7 @@ impl Import {
         }
         let child = slot.insert(command.spawn().map_err(ConvertError::Process)?);
         let stdout = child.stdout.take().expect("Ausgabe ist umgeleitet");
-        let stderr = child.stderr.take().expect("Fehlerausgabe ist umgeleitet");
-        Ok(Some((
-            read_in_background(stdout, limits.output),
-            read_in_background(stderr, MAX_MESSAGE_OUTPUT),
-        )))
+        Ok(Some(read_in_background(stdout, limits.output)))
     }
 
     /// Liefert `None` nach einem Abbruch. Dann und nach Zeitablauf darf niemand auf die
@@ -183,11 +225,11 @@ impl Import {
 }
 
 /// Version von MarkItDown, zum Beispiel "0.1.10".
-pub fn version(program: &Path) -> Result<String, ConvertError> {
+pub fn version(program: &Program) -> Result<String, ConvertError> {
     read_version(program, VERSION_TIME)
 }
 
-fn read_version(program: &Path, time: Duration) -> Result<String, ConvertError> {
+fn read_version(program: &Program, time: Duration) -> Result<String, ConvertError> {
     let mut child = command(program)
         .arg("--version")
         .stdin(Stdio::null())
@@ -196,7 +238,7 @@ fn read_version(program: &Path, time: Duration) -> Result<String, ConvertError> 
         .spawn()
         .map_err(ConvertError::Process)?;
     let stdout = child.stdout.take().expect("Ausgabe ist umgeleitet");
-    let output = read_in_background(stdout, MAX_MESSAGE_OUTPUT);
+    let output = read_in_background(stdout, MAX_VERSION_OUTPUT);
     let started = Instant::now();
     let status = loop {
         if let Some(status) = poll(&mut child, started, time)? {
@@ -216,9 +258,16 @@ fn read_version(program: &Path, time: Duration) -> Result<String, ConvertError> 
         .ok_or(ConvertError::Failed)
 }
 
-fn command(program: &Path) -> Command {
-    let mut command = Command::new(program);
-    command.args(MARKITDOWN);
+fn command(program: &Program) -> Command {
+    let mut command = Command::new(&program.python);
+    command.args(PYTHON_OPTIONS).arg(&program.script);
+    // Einstellungen und Zugangsdaten des Nutzers gehen die Bibliotheken nichts an.
+    command.env_clear();
+    for name in ENVIRONMENT {
+        if let Some(value) = env::var_os(name) {
+            command.env(name, value);
+        }
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -271,13 +320,11 @@ fn stop(child: &mut Child) {
     }
 }
 
-/// MarkItDown meldet jeden Fehler mit demselben Rückgabewert, nur der Name der
-/// Ausnahme in der Fehlerausgabe unterscheidet sie.
-fn classify(errors: &str) -> ConvertError {
-    if errors.contains("UnsupportedFormatException") {
-        ConvertError::Unsupported
-    } else {
-        ConvertError::Failed
+fn classify(status: ExitStatus) -> ConvertError {
+    match status.code() {
+        Some(EXIT_UNSUPPORTED) => ConvertError::Unsupported,
+        Some(EXIT_MEMORY) => ConvertError::Memory,
+        _ => ConvertError::Failed,
     }
 }
 
@@ -289,16 +336,16 @@ fn known_extension(path: &Path) -> Option<&'static str> {
         .find(|known| extension.eq_ignore_ascii_case(known))
 }
 
-/// Liefert das Python aus dem Ordner mit den Dateien der App.
-pub fn find_program(resources: &Path) -> Result<PathBuf, ConvertError> {
+/// Sucht im Ordner mit den Dateien der App.
+pub fn find_program(resources: &Path) -> Result<Program, ConvertError> {
     let packaged = resources.join(FOLDER);
     // Beim Entwickeln gibt es kein Paket, dort gilt der Ordner im Projekt.
     let in_project = cfg!(debug_assertions).then(project_folder);
     [Some(packaged), in_project]
         .into_iter()
         .flatten()
-        .map(|folder| folder.join(PYTHON))
-        .find(|program| program.is_file())
+        .map(|folder| Program::in_folder(&folder))
+        .find(Program::is_complete)
         .ok_or(ConvertError::NotFound)
 }
 
@@ -311,8 +358,8 @@ mod tests {
     use super::*;
     use crate::test_dir::TestDir;
     use crate::texts::Language;
+    use std::fs;
     use std::sync::Arc;
-    use std::{env, fs};
 
     // Ersatz für MarkItDown, damit die Tests kein Python brauchen.
     #[cfg(unix)]
@@ -328,21 +375,23 @@ mod tests {
         pub const NAME: &str = "ersatz.cmd";
         pub const HEADER: &str = "@echo off\r\n";
         pub const PRINT_ARGUMENTS: &str = "echo %*\r\n";
-        pub const COPY_INPUT: &str = "findstr \"^\"\r\n";
-        pub const SLEEP: &str = "ping -n 30 127.0.0.1 >nul\r\n";
+        // Mit vollem Pfad, weil der Prozess keinen `PATH` bekommt.
+        pub const COPY_INPUT: &str = "%SystemRoot%\\System32\\findstr.exe \"^\"\r\n";
+        pub const SLEEP: &str = "%SystemRoot%\\System32\\ping.exe -n 30 127.0.0.1 >nul\r\n";
     }
 
     fn import(dir: &TestDir, commands: &str, content: &str) -> Import {
-        let program = dir.file(script::NAME);
-        fs::write(&program, format!("{}{commands}", script::HEADER)).unwrap();
+        let python = dir.file(script::NAME);
+        fs::write(&python, format!("{}{commands}", script::HEADER)).unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+            fs::set_permissions(&python, fs::Permissions::from_mode(0o700)).unwrap();
         }
         let path = dir.file("--help Bericht.DOCX");
         fs::write(&path, content).unwrap();
-        Import::new(program, path).unwrap()
+        let script = PathBuf::from(SCRIPT);
+        Import::new(Program { python, script }, path).unwrap()
     }
 
     #[test]
@@ -355,7 +404,7 @@ mod tests {
 
         assert_eq!(
             text.as_deref(),
-            Some("-I -B -X utf8 -m markitdown -x .docx\n# Titel\n\nText\n")
+            Some("-I -B -X utf8 convert.py .docx 2147483648\n# Titel\n\nText\n")
         );
         assert_eq!(import.markdown_name().as_deref(), Some("--help Bericht.md"));
     }
@@ -363,9 +412,42 @@ mod tests {
     #[test]
     fn rejects_other_extensions() {
         for name in ["bild.png", "ohne", "alt.doc"] {
-            let result = Import::new(PathBuf::from("markitdown"), PathBuf::from(name));
+            let result = Import::new(Program::in_folder(Path::new("")), PathBuf::from(name));
             assert!(matches!(result, Err(ConvertError::Unsupported)), "{name}");
         }
+    }
+
+    #[test]
+    fn rejects_too_large_files_before_the_start() {
+        let dir = TestDir::new("convert-input");
+        let mut import = import(&dir, script::COPY_INPUT, "12345");
+        let limits = |input| Limits { input, ..LIMITS };
+        assert!(import.convert(limits(5)).is_ok());
+        import.program = Program::in_folder(&dir.file("fehlt"));
+        assert!(matches!(
+            import.convert(limits(4)),
+            Err(ConvertError::InputTooLarge)
+        ));
+    }
+
+    #[test]
+    fn hides_the_environment_of_the_user() {
+        let dir = TestDir::new("convert-environment");
+        let program = import(&dir, script::COPY_INPUT, "x").program;
+        let command = command(&program);
+        let names: Vec<_> = command.get_envs().map(|(name, _)| name).collect();
+        assert!(names
+            .iter()
+            .all(|name| ENVIRONMENT.iter().any(|known| name == known)));
+
+        // Cargo setzt diese Variable für jeden Test.
+        #[cfg(unix)]
+        let show = "echo \"[$CARGO_MANIFEST_DIR]\"\n";
+        #[cfg(windows)]
+        let show = "echo [%CARGO_MANIFEST_DIR%]\r\n";
+        assert!(env::var_os("CARGO_MANIFEST_DIR").is_some());
+        let text = import(&dir, show, "x").convert(LIMITS).unwrap().unwrap();
+        assert_eq!(text, "[]\n");
     }
 
     #[test]
@@ -385,13 +467,13 @@ mod tests {
     #[test]
     fn distinguishes_errors_of_the_converter() {
         let dir = TestDir::new("convert-errors");
-        let unsupported = import(&dir, "echo UnsupportedFormatException>&2\nexit 1\n", "x");
-        assert!(matches!(
-            unsupported.convert(LIMITS),
-            Err(ConvertError::Unsupported)
-        ));
-        let failed = import(&dir, "echo Text\nexit 1\n", "x");
-        assert!(matches!(failed.convert(LIMITS), Err(ConvertError::Failed)));
+        let error = |code: i32| {
+            let import = import(&dir, &format!("echo Text\nexit {code}\n"), "x");
+            import.convert(LIMITS).unwrap_err()
+        };
+        assert!(matches!(error(EXIT_UNSUPPORTED), ConvertError::Unsupported));
+        assert!(matches!(error(EXIT_MEMORY), ConvertError::Memory));
+        assert!(matches!(error(1), ConvertError::Failed));
     }
 
     #[test]
@@ -399,7 +481,7 @@ mod tests {
         let dir = TestDir::new("convert-missing");
         let mut import = import(&dir, script::COPY_INPUT, "x");
         // Eine fehlende .cmd-Datei würde unter Windows erst `cmd.exe` melden, nicht der Start.
-        import.program = dir.file(&format!("fehlt{}", env::consts::EXE_SUFFIX));
+        import.program.python = dir.file(&format!("fehlt{}", env::consts::EXE_SUFFIX));
         assert!(matches!(
             import.convert(LIMITS),
             Err(ConvertError::Process(_))
@@ -471,28 +553,83 @@ mod tests {
     #[test]
     fn finds_the_packaged_program() {
         let dir = TestDir::new("convert-find");
-        let program = dir.file("converter").join(PYTHON);
-        fs::create_dir_all(program.parent().unwrap()).unwrap();
-        fs::write(&program, "").unwrap();
-        let resources = dir.file("converter").parent().unwrap().to_path_buf();
+        let program = Program::in_folder(&dir.file(FOLDER));
+        fs::create_dir_all(program.python.parent().unwrap()).unwrap();
+        fs::write(&program.python, "").unwrap();
+        assert!(!program.is_complete());
+        fs::write(&program.script, "").unwrap();
+        let resources = dir.file(FOLDER).parent().unwrap().to_path_buf();
         assert_eq!(find_program(&resources).unwrap(), program);
     }
 
-    /// Prüft den echten Konverter, auf Wunsch den aus einer installierten App:
+    /// Der echte Konverter, auf Wunsch der aus einer installierten App:
     /// `CONVERTER_DIR=<Ordner> cargo test -- --ignored`
+    fn real_program() -> Program {
+        let folder = env::var_os("CONVERTER_DIR").map_or_else(project_folder, PathBuf::from);
+        Program::in_folder(&folder)
+    }
+
+    fn fixture(extension: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../tests/fixtures/probe")
+            .with_extension(extension)
+    }
+
     #[test]
     #[ignore = "braucht den Ordner aus scripts/converter/build.mjs"]
     fn converts_all_formats_with_the_real_converter() {
-        let folder = env::var_os("CONVERTER_DIR").map_or_else(project_folder, PathBuf::from);
-        let program = folder.join(PYTHON);
+        let program = real_program();
         assert_eq!(version(&program).unwrap(), "0.1.10");
         for extension in EXTENSIONS {
-            let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../tests/fixtures/probe")
-                .with_extension(extension);
-            let import = Import::new(program.clone(), path).unwrap();
+            let import = Import::new(program.clone(), fixture(extension)).unwrap();
             let text = import.convert(LIMITS).unwrap().unwrap();
             assert!(text.contains("Grüße aus Köln"), "{extension}: {text}");
         }
+    }
+
+    #[test]
+    #[ignore = "braucht den Ordner aus scripts/converter/build.mjs"]
+    fn rejects_disguised_files_with_the_real_converter() {
+        let dir = TestDir::new("convert-disguised");
+        let convert = |name: &str, content: &[u8]| {
+            let path = dir.file(name);
+            fs::write(&path, content).unwrap();
+            let import = Import::new(real_program(), path).unwrap();
+            import.convert(LIMITS)
+        };
+        let word = fs::read(fixture("docx")).unwrap();
+        let image = include_bytes!("../icons/32x32.png");
+        for (name, content) in [
+            ("seite.docx", b"<html><body>Text</body></html>".as_slice()),
+            ("tabelle.xlsx", b"a,b\n1,2\n"),
+            ("bild.pptx", image),
+            ("text.pdf", b"Text"),
+            ("word.xlsx", &word),
+        ] {
+            let result = convert(name, content);
+            assert!(matches!(result, Err(ConvertError::Unsupported)), "{name}");
+        }
+        // Bei beschädigten Dateien wäre der Hinweis auf ein falsches Format irreführend.
+        let damaged = convert("kaputt.docx", &word[..word.len() / 2]);
+        assert!(matches!(damaged, Err(ConvertError::Failed)));
+    }
+
+    #[test]
+    #[ignore = "braucht den Ordner aus scripts/converter/build.mjs"]
+    fn stops_the_real_converter_at_the_memory_limit() {
+        let import = Import::new(real_program(), fixture("docx")).unwrap();
+        let limits = Limits {
+            memory: 50 * 1024 * 1024,
+            ..LIMITS
+        };
+        let result = import.convert(limits);
+        #[cfg(not(windows))]
+        assert!(matches!(result, Err(ConvertError::Memory)));
+        // Dort kann eine Bibliothek schon beim Laden scheitern, bevor Python den Grund kennt.
+        #[cfg(windows)]
+        assert!(matches!(
+            result,
+            Err(ConvertError::Memory | ConvertError::Failed)
+        ));
     }
 }

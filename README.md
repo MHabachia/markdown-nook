@@ -109,9 +109,9 @@ Ob es davon neuere Versionen gibt, prüft die App nicht.
 Systemen und sonst Englisch. Knöpfe in den Dateidialogen folgen immer dem Betriebssystem.
 
 ### Grenzen
-- Nur Dateien in UTF-8.
+- Nur Dateien in UTF-8 und bis 20 MB.
 - Bilder werden nur aus dem Ordner der geöffneten Datei und dessen Unterordnern geladen,
-  nicht aus dem Internet. Dafür muss die Datei gespeichert sein.
+  nicht aus dem Internet, und nur bis 50 MB. Dafür muss die Datei gespeichert sein.
 - HTML in Markdown-Dateien wird als Text angezeigt.
 - Links auf andere Dateien haben keine Funktion.
 - macOS: Beenden über das Dock-Symbol oder durch Abmelden fragt **nicht** nach

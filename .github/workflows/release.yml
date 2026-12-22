@@ -20,10 +20,10 @@ jobs:
         include:
           - name: Windows
             os: windows-2025
-            binary: markdown-editor.exe
+            binary: markdown-nook.exe
           - name: macOS
             os: macos-26
-            binary: markdown-editor
+            binary: markdown-nook
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults:
@@ -76,12 +76,12 @@ jobs:
         include:
           - name: Windows
             os: windows-2025
-            binary: markdown-editor.exe
+            binary: markdown-nook.exe
             bundle: nsis
             files: src-tauri/target/release/bundle/nsis/*-setup.exe*
           - name: macOS
             os: macos-26
-            binary: markdown-editor
+            binary: markdown-nook
             bundle: app,dmg
             files: src-tauri/target/release/bundle/dmg/*.dmg src-tauri/target/release/bundle/macos/*.app.tar.gz*
     runs-on: ${{ matrix.os }}

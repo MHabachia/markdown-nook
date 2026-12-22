@@ -10,20 +10,20 @@ permissions:
 env:
   RUST_VERSION: 1.100.1
 
+# Bauen, Signieren und Prüfen laufen auf getrennten Rechnern. Nur "package" bekommt den Schlüssel,
+# und dort laufen keine Bauskripte fremder Pakete.
 jobs:
   build:
-    name: Paket (${{ matrix.name }})
+    name: Bauen (${{ matrix.name }})
     strategy:
       matrix:
         include:
           - name: Windows
             os: windows-2025
-            bundle: nsis
-            files: src-tauri/target/release/bundle/nsis/*-setup.exe*
+            binary: markdown-editor.exe
           - name: macOS
             os: macos-26
-            bundle: app,dmg
-            files: src-tauri/target/release/bundle/dmg/*.dmg src-tauri/target/release/bundle/macos/*.app.tar.gz*
+            binary: markdown-editor
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults:
@@ -54,16 +54,66 @@ jobs:
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml
       - name: Konverter bauen
         run: node scripts/converter/build.mjs
-      # Ohne Schlüssel, damit ihn die Bauskripte fremder Pakete nicht lesen können.
       - name: Programm bauen
         run: npx tauri build --no-bundle -- --locked
+      # Als Archiv, weil Artefakte die Dateirechte nicht behalten.
+      - name: Bau verpacken
+        run: tar -cf bau.tar -C src-tauri converter "target/release/${{ matrix.binary }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bau-${{ matrix.name }}
+          path: bau.tar
+          if-no-files-found: error
+          retention-days: 3
+
+  package:
+    name: Signieren (${{ matrix.name }})
+    needs: build
+    # Wartet auf die Freigabe durch den Besitzer. Der Schlüssel ist nur in dieser Umgebung hinterlegt.
+    environment: release
+    strategy:
+      matrix:
+        include:
+          - name: Windows
+            os: windows-2025
+            binary: markdown-editor.exe
+            bundle: nsis
+            files: src-tauri/target/release/bundle/nsis/*-setup.exe*
+          - name: macOS
+            os: macos-26
+            binary: markdown-editor
+            bundle: app,dmg
+            files: src-tauri/target/release/bundle/dmg/*.dmg src-tauri/target/release/bundle/macos/*.app.tar.gz*
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bau-${{ matrix.name }}
+          path: bau
+      # Getrennt entpacken und nur Programm und Konverter übernehmen. Sonst könnte ein manipuliertes
+      # Archiv Skripte oder Einstellungen ersetzen, die gleich mit dem Schlüssel laufen.
+      - name: Bau übernehmen
+        run: |
+          mkdir -p bau/inhalt src-tauri/target/release
+          tar -xf bau/bau.tar -C bau/inhalt
+          mv bau/inhalt/converter src-tauri/converter
+          mv "bau/inhalt/target/release/${{ matrix.binary }}" src-tauri/target/release/
       - name: Paket erstellen und signieren
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npx tauri bundle --bundles ${{ matrix.bundle }} --config src-tauri/tauri.release.conf.json
-      - name: Konverter im fertigen Paket prüfen
-        run: scripts/converter/check-package.sh src-tauri/target/release/bundle
       # GitHub ersetzt Leerzeichen durch Punkte; Prüfsummen und Adressen brauchen den endgültigen Namen.
       - name: Dateien sammeln
         run: |
@@ -79,9 +129,48 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  check:
+    name: Prüfen (${{ matrix.name }})
+    needs: package
+    strategy:
+      matrix:
+        include:
+          - name: Windows
+            os: windows-2025
+          - name: macOS
+            os: macos-26
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust einrichten
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup default "$RUST_VERSION"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: paket-${{ matrix.name }}
+          path: paket
+      # Dieselben Dateien, die Nutzer bekommen, in den Ordnern, die das Prüfskript erwartet.
+      - name: Paket bereitlegen
+        run: |
+          mkdir -p bundle/macos bundle/nsis
+          if [ "$RUNNER_OS" = macOS ]; then
+            tar -xzf paket/*.app.tar.gz -C bundle/macos
+          else
+            cp paket/*-setup.exe bundle/nsis/
+          fi
+      - name: Konverter im fertigen Paket prüfen
+        run: scripts/converter/check-package.sh bundle
+
   release:
     name: Release erstellen
-    needs: build
+    needs: check
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -95,6 +184,7 @@ jobs:
           node-version: 24
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          pattern: paket-*
           path: pakete
           merge-multiple: true
       - name: Update-Datei erzeugen

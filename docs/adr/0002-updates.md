@@ -17,10 +17,15 @@ eigenen Schlüssel signiert, und die Signatur gilt nur für genau eine Version (
 lässt sich auch keine ältere Version als neue ausgeben. Suche und Installation laufen im Rust-Teil, die
 Oberfläche hat weiterhin keinen Netzzugriff. Installiert wird nur auf Klick.
 
-Beim Release entsteht das Programm zuerst ohne Zugriff auf den Schlüssel. Erst das Verpacken bekommt ihn,
-damit ihn die Bauskripte fremder Pakete nicht lesen können.
+Beim Release entsteht das Programm auf einem Rechner ohne Zugriff auf den Schlüssel. Verpackt und signiert wird auf
+einem zweiten, frischen Rechner, auf dem keine Bauskripte fremder Pakete laufen. Ein gemeinsamer Rechner reicht nicht:
+Ein Bauskript könnte dort Dateien verändern, die später mit dem Schlüssel laufen. Den Schlüssel gibt es nur in der
+GitHub-Umgebung `release`. Sie gilt nur für Tags `v*` und wartet auf die Freigabe durch den Besitzer.
 
 ## Folgen
+- Jedes Release braucht eine Freigabe auf GitHub, bevor signiert wird.
+- Ein manipuliertes Bauskript kann den Schlüssel nicht lesen, aber weiterhin das Programm verändern, das danach
+  signiert wird. Dagegen helfen nur feste Versionen und geprüfte Abhängigkeiten.
 - Geht der private Schlüssel verloren, bekommen installierte Apps keine Updates mehr. Wird er gestohlen,
   lassen sich zusammen mit Zugriff auf das Repository falsche Updates verteilen.
 - Die Suche beim Start überträgt die IP-Adresse an GitHub. Sie ist abschaltbar.

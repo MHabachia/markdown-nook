@@ -1,0 +1,62 @@
+name: Konverter
+
+# Baut Python und MarkItDown zusammen und lädt dafür etwa 100 MB. Deshalb nur bei passenden Änderungen.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/converter.yml
+      - scripts/converter/**
+      - src-tauri/src/convert.rs
+      - src-tauri/tauri.release.conf.json
+      - src-tauri/windows/**
+      - tests/fixtures/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: converter-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUST_VERSION: 1.100.1
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+jobs:
+  windows:
+    name: Konverter (Windows)
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Rust einrichten
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup default "$RUST_VERSION"
+      # Nur lesen: Den Cache füllt die Codeprüfung.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            src-tauri/target
+          key: rust-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+      - run: npm ci
+      - name: Konverter bauen
+        run: node scripts/converter/build.mjs
+      - name: Paket ohne Signatur bauen
+        run: |
+          npx tauri build --debug --no-bundle -- --locked
+          npx tauri bundle --debug --bundles nsis --config src-tauri/tauri.release.conf.json --config '{"bundle":{"createUpdaterArtifacts":false}}'
+      - name: Installieren und alle Formate umwandeln
+        run: scripts/converter/check-package.sh src-tauri/target/debug/bundle

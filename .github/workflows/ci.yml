@@ -1,0 +1,72 @@
+name: Codeprüfung
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**/*.md", LICENSE]
+  pull_request:
+    paths-ignore: ["**/*.md", LICENSE]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUST_VERSION: 1.100.1
+  # Beides nützt nur beim wiederholten Bauen und Debuggen und macht den Cache groß.
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+jobs:
+  javascript:
+    name: JavaScript
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Syntax
+        run: node --check src/main.js && node --check src/preview.js
+      - name: Tests
+        run: npm test
+
+  # Nur Windows: macOS-Minuten sind deutlich teurer und laufen erst beim Release.
+  rust:
+    name: Rust (Windows)
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: src-tauri
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust einrichten
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy,rustfmt
+          rustup default "$RUST_VERSION"
+      # Übersetzte Pakete wiederverwenden. Der eigene Code wird immer neu übersetzt.
+      # Pull Requests nutzen den Cache von main, deshalb läuft die Prüfung auch dort.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            src-tauri/target
+          key: rust-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+      - name: Formatierung
+        run: cargo fmt --check
+      - name: Typen und Linter
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Tests
+        run: cargo test --locked

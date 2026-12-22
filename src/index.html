@@ -1,0 +1,151 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Markdown Nook</title>
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="main.js"></script>
+  </head>
+  <body>
+    <header id="toolbar">
+      <div class="group" role="group" data-label="fileGroup">
+        <button type="button" data-action="new" data-label="new">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3v4a1 1 0 0 0 1 1h4" /><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2" /><path d="M12 11l0 6" /><path d="M9 14l6 0" /></svg>
+        </button>
+        <button type="button" data-action="open" data-label="open">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19l2.757 -7.351a1 1 0 0 1 .936 -.649h12.307a1 1 0 0 1 .986 1.164l-.996 5.211a2 2 0 0 1 -1.964 1.625h-14.026a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2h4l3 3h7a2 2 0 0 1 2 2v2" /></svg>
+        </button>
+        <button type="button" data-action="import" data-label="import">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3v4a1 1 0 0 0 1 1h4" /><path d="M5 13v-8a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2h-5.5m-9.5 -2h7m-3 -3l3 3l-3 3" /></svg>
+        </button>
+        <button type="button" data-action="save" data-label="save">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h10l4 4v10a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2" /><path d="M10 14a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" /><path d="M14 4l0 4l-6 0l0 -4" /></svg>
+        </button>
+      </div>
+      <div class="group" role="group" data-label="formatGroup">
+        <button type="button" data-format="heading" data-label="heading">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12h10" /><path d="M7 5v14" /><path d="M17 5v14" /><path d="M15 19h4" /><path d="M15 5h4" /><path d="M5 19h4" /><path d="M5 5h4" /></svg>
+        </button>
+        <button type="button" data-format="bold" data-label="bold">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h6a3.5 3.5 0 0 1 0 7h-6l0 -7" /><path d="M13 12h1a3.5 3.5 0 0 1 0 7h-7v-7" /></svg>
+        </button>
+        <button type="button" data-format="italic" data-label="italic">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5l6 0" /><path d="M7 19l6 0" /><path d="M14 5l-4 14" /></svg>
+        </button>
+        <button type="button" data-format="list" data-label="list">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l11 0" /><path d="M9 12l11 0" /><path d="M9 18l11 0" /><path d="M5 6l0 .01" /><path d="M5 12l0 .01" /><path d="M5 18l0 .01" /></svg>
+        </button>
+        <button type="button" data-format="link" data-label="link">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 15l6 -6" /><path d="M11 6l.463 -.536a5 5 0 0 1 7.071 7.072l-.534 .464" /><path d="M13 18l-.397 .534a5.068 5.068 0 0 1 -7.127 0a4.972 4.972 0 0 1 0 -7.071l.524 -.463" /></svg>
+        </button>
+        <button type="button" data-format="code" data-label="code">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8l-4 4l4 4" /><path d="M17 8l4 4l-4 4" /><path d="M14 4l-4 16" /></svg>
+        </button>
+        <button type="button" data-format="table" data-label="table">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14" /><path d="M3 10h18" /><path d="M10 3v18" /></svg>
+        </button>
+      </div>
+      <div class="group end">
+        <div class="segments" role="group" data-label="view">
+          <button type="button" data-view="text" data-text="viewText"></button>
+          <button type="button" data-view="both" data-text="viewBoth"></button>
+          <button type="button" data-view="preview" data-text="viewPreview"></button>
+        </div>
+        <button type="button" data-action="settings" data-label="settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065" /><path d="M9 12a3 3 0 1 0 6 0a3 3 0 0 0 -6 0" /></svg>
+        </button>
+      </div>
+    </header>
+    <p id="message" role="alert" hidden></p>
+    <main>
+      <textarea
+        id="editor"
+        data-label="editorLabel"
+        data-hint="editorPlaceholder"
+        spellcheck="false"
+        autocorrect="off"
+        autocapitalize="off"
+        autofocus
+      ></textarea>
+      <section id="preview" data-label="viewPreview" data-hint="previewPlaceholder" tabindex="0"></section>
+    </main>
+    <footer id="status">
+      <span id="file-name"></span>
+      <span id="file-state"></span>
+      <span id="import-status" role="status" hidden>
+        <span data-text="importing"></span>
+        <button type="button" id="import-cancel" data-text="cancel"></button>
+      </span>
+      <button type="button" id="update-notice" hidden></button>
+      <span id="word-count"></span>
+    </footer>
+    <dialog id="settings" aria-labelledby="settings-title">
+      <h1 id="settings-title" data-text="settings"></h1>
+      <div class="option">
+        <span id="language-label" data-text="language"></span>
+        <div class="segments" role="group" aria-labelledby="language-label">
+          <button type="button" data-setting="language" data-value="system" data-text="system"></button>
+          <button type="button" data-setting="language" data-value="de" lang="de">Deutsch</button>
+          <button type="button" data-setting="language" data-value="en" lang="en">English</button>
+        </div>
+      </div>
+      <div class="option">
+        <span id="theme-label" data-text="theme"></span>
+        <div class="segments" role="group" aria-labelledby="theme-label">
+          <button type="button" data-setting="theme" data-value="system" data-text="system"></button>
+          <button type="button" data-setting="theme" data-value="light" data-text="themeLight"></button>
+          <button type="button" data-setting="theme" data-value="dark" data-text="themeDark"></button>
+        </div>
+      </div>
+      <div class="option">
+        <span id="font-size-label" data-text="fontSize"></span>
+        <div class="segments" role="group" aria-labelledby="font-size-label">
+          <button type="button" data-font-step="-1" data-label="smaller">−</button>
+          <output id="font-size"></output>
+          <button type="button" data-font-step="1" data-label="larger">+</button>
+        </div>
+      </div>
+      <div class="option">
+        <span id="startView-label" data-text="startView"></span>
+        <div class="segments" role="group" aria-labelledby="startView-label">
+          <button type="button" data-setting="startView" data-value="text" data-text="viewText"></button>
+          <button type="button" data-setting="startView" data-value="both" data-text="viewBoth"></button>
+          <button type="button" data-setting="startView" data-value="preview" data-text="viewPreview"></button>
+        </div>
+      </div>
+      <div class="option">
+        <span id="updateCheck-label" data-text="updateCheck"></span>
+        <div class="segments" role="group" aria-labelledby="updateCheck-label">
+          <button type="button" data-setting="updateCheck" data-value="on" data-text="on"></button>
+          <button type="button" data-setting="updateCheck" data-value="off" data-text="off"></button>
+        </div>
+      </div>
+      <div class="option">
+        <span id="update-status" role="status"></span>
+        <button type="button" id="update-search" data-text="updateSearch"></button>
+        <button type="button" id="update-install" data-text="updateInstall" hidden></button>
+      </div>
+      <section id="tech" aria-labelledby="tech-title">
+        <h2 id="tech-title" data-text="tech"></h2>
+        <dl>
+          <dt>MarkItDown</dt>
+          <dd id="converter-status" aria-live="polite"></dd>
+          <dt>Tauri</dt>
+          <dd id="tauri-version"></dd>
+          <dt>WebView</dt>
+          <dd id="webview-version"></dd>
+          <dt>markdown-it</dt>
+          <dd id="markdown-it-version"></dd>
+          <dt>Rust</dt>
+          <dd id="rust-version"></dd>
+        </dl>
+      </section>
+      <footer>
+        <span id="version"></span>
+        <button type="button" id="settings-reset" data-text="reset"></button>
+        <button type="button" id="settings-close" data-text="done"></button>
+      </footer>
+    </dialog>
+  </body>
+</html>

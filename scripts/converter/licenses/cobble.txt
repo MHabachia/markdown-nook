@@ -1,0 +1,4 @@
+cobble 0.1.4, Michael Williamson
+https://github.com/mwilliamson/python-cobble
+
+Lizenz laut PyPI: BSD License. Das Projekt liefert keinen Lizenztext mit.

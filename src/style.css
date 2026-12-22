@@ -1,0 +1,385 @@
+:root {
+  color-scheme: light dark;
+  --font-size: 15px;
+  --bar: light-dark(#f3f3f3, #262626);
+  --editor: light-dark(#fafafa, #1b1b1b);
+  --page: light-dark(#ffffff, #1f1f1f);
+  --text: light-dark(#1c1c1c, #e8e8e8);
+  --muted: light-dark(#636363, #a3a3a3);
+  --line: light-dark(#dcdcdc, #3a3a3a);
+  --accent: light-dark(#3a3a3a, #dedede);
+  --on-accent: light-dark(#ffffff, #1b1b1b);
+  --link: light-dark(#1f5fbf, #8ab4f8);
+  --hover: light-dark(#e4e4e4, #383838);
+  --code: light-dark(#f1f1f1, #2b2b2b);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  margin: 0;
+  background: var(--page);
+  color: var(--text);
+  font: 13px/1.4 system-ui, sans-serif;
+}
+
+/* Leisten */
+
+#toolbar,
+#status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  flex-shrink: 0;
+  background: var(--bar);
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+
+#toolbar {
+  gap: 2px 12px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+#status {
+  gap: 2px 16px;
+  padding: 4px 14px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+#import-cancel,
+#update-notice {
+  height: 18px;
+  color: var(--link);
+}
+
+#word-count {
+  margin-left: auto;
+}
+
+.group {
+  display: flex;
+  gap: 2px;
+}
+
+.group + .group:not(.end) {
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
+}
+
+.end {
+  gap: 8px;
+  margin-left: auto;
+}
+
+.segments {
+  display: flex;
+  align-items: center;
+  padding: 1px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+
+#font-size {
+  min-width: 26px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.segments button {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 5px;
+}
+
+button:hover {
+  background: var(--hover);
+}
+
+button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+button:disabled {
+  background: transparent;
+  opacity: 0.4;
+}
+
+:is(button, #preview):focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: -2px;
+}
+
+button[aria-pressed="true"]:focus-visible {
+  outline-offset: 2px;
+}
+
+svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#message {
+  margin: 0;
+  padding: 8px 14px;
+  background: light-dark(#fde8e8, #5b1a1a);
+  color: light-dark(#8a1212, #ffdcdc);
+}
+
+/* Einstellungen */
+
+#settings {
+  width: min(460px, calc(100vw - 32px));
+  padding: 20px 24px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--page);
+  color: var(--text);
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+
+#settings::backdrop {
+  background: rgb(0 0 0 / 0.4);
+}
+
+#settings h1 {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+
+.option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 16px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+#tech h2 {
+  margin: 14px 0 6px;
+  font-size: 13px;
+}
+
+#tech dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 16px;
+  margin: 0;
+}
+
+#tech dd {
+  margin: 0;
+  color: var(--muted);
+  text-align: right;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+#settings footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+#version {
+  margin-right: auto;
+  color: var(--muted);
+}
+
+#settings footer button,
+#update-search,
+#update-install {
+  padding: 0 12px;
+  border: 1px solid var(--line);
+}
+
+/* Text und Vorschau */
+
+main {
+  display: grid;
+  flex: 1;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  min-height: 0;
+}
+
+#editor {
+  padding: 20px 24px;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: var(--editor);
+  color: inherit;
+  caret-color: var(--accent);
+  font: var(--font-size) / 1.7 ui-monospace, Menlo, Consolas, monospace;
+  tab-size: 4;
+}
+
+#editor::placeholder {
+  color: var(--muted);
+}
+
+#preview {
+  overflow: auto;
+  padding: 20px 28px;
+  font-size: calc(var(--font-size) + 1px);
+  line-height: 1.65;
+  overflow-wrap: break-word;
+}
+
+#editor:not([hidden]) + #preview {
+  border-left: 1px solid var(--line);
+}
+
+#preview:empty::before {
+  color: var(--muted);
+  content: attr(placeholder);
+}
+
+#preview > * {
+  max-width: 72ch;
+}
+
+#preview > :first-child {
+  margin-top: 0;
+}
+
+#preview :is(h1, h2, h3, h4, h5, h6) {
+  margin: 1.5em 0 0.5em;
+  line-height: 1.25;
+}
+
+#preview h1 {
+  font-size: 1.75em;
+}
+
+#preview h2 {
+  font-size: 1.375em;
+}
+
+#preview h3 {
+  font-size: 1.125em;
+}
+
+#preview :is(h4, h5, h6) {
+  font-size: 1em;
+}
+
+#preview img {
+  max-width: 100%;
+}
+
+#preview a[href] {
+  color: var(--link);
+}
+
+#preview a:not([href]),
+#preview .blocked-image {
+  color: var(--muted);
+}
+
+#preview :is(code, pre) {
+  border-radius: 4px;
+  background: var(--code);
+  font: 0.875em/1.55 ui-monospace, Menlo, Consolas, monospace;
+}
+
+#preview code {
+  padding: 0.15em 0.35em;
+}
+
+#preview pre {
+  overflow-x: auto;
+  padding: 0.8rem 1rem;
+}
+
+#preview pre code {
+  padding: 0;
+  font-size: 1em;
+}
+
+#preview blockquote {
+  margin-inline: 0;
+  padding-left: 1rem;
+  border-left: 3px solid var(--line);
+  color: var(--muted);
+}
+
+#preview table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+#preview :is(th, td) {
+  padding: 0.4em 1.5em 0.4em 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+
+#preview :is(th, td):last-child {
+  padding-right: 0;
+}
+
+#preview th {
+  border-bottom-color: var(--muted);
+}
+
+#preview .align-center {
+  text-align: center;
+}
+
+#preview .align-right {
+  text-align: right;
+}
+
+#preview hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+}

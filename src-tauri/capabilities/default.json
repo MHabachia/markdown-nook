@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Die Oberfläche darf nur auf Menüaktionen hören und die Version lesen.",
+  "windows": ["main"],
+  "permissions": ["core:event:allow-listen", "core:app:allow-version"]
+}

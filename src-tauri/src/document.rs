@@ -111,7 +111,7 @@ fn replace_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
         Err(error) => return Err(error),
     };
 
-    let temporary = target.with_file_name(format!(".markdown-editor-{}.tmp", std::process::id()));
+    let temporary = target.with_file_name(format!(".markdown-nook-{}.tmp", std::process::id()));
     let mut file = create_temporary(&temporary, permissions.as_ref())?;
 
     let result = (|| {

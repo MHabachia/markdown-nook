@@ -1,5 +1,10 @@
 # Markdown Nook
 
+[![Neueste Version](https://img.shields.io/github/v/release/MHabachia/markdown-nook?label=Version)](https://github.com/MHabachia/markdown-nook/releases/latest)
+[![Codeprüfung](https://img.shields.io/github/actions/workflow/status/MHabachia/markdown-nook/ci.yml?branch=main&label=Codepr%C3%BCfung)](https://github.com/MHabachia/markdown-nook/actions/workflows/ci.yml)
+[![Systeme: macOS und Windows](https://img.shields.io/badge/Systeme-macOS%20%7C%20Windows-blue)](#installation)
+[![Lizenz: MIT](https://img.shields.io/github/license/MHabachia/markdown-nook?label=Lizenz)](LICENSE)
+
 Kleiner, schneller Markdown-Editor für macOS und Windows: links der Text, rechts die Live-Vorschau.
 
 *A small Markdown editor with live preview for macOS and Windows. The app speaks English and German,
@@ -23,9 +28,9 @@ this documentation is in German.*
 
 </details>
 
-**Stand:** Auf macOS geprüft, auch das Update in der App. Unter Windows laufen die automatischen Tests, und das
-Paket wird vor jedem Release installiert und mit allen Importformaten geprüft. Die Oberfläche ist dort noch nicht
-von Hand geprüft. Linux folgt später.
+**Stand:** Auf macOS und Windows von Hand geprüft. Vor jedem Release prüft GitHub zusätzlich die fertigen Pakete
+beider Systeme mit allen Importformaten. Linux folgt später. Was sich geändert hat, steht im
+[Änderungsverlauf](CHANGELOG.md).
 
 ## Installation
 
@@ -48,7 +53,7 @@ ungespeichertem Text nach einer Rückfrage. Auf dem Mac muss die App dafür im O
 Für die Suche ruft die App eine Datei bei GitHub ab, dabei wird die IP-Adresse übertragen. Das lässt sich
 in den Einstellungen abschalten.
 
-Die Pakete sind etwa 60 MB (Windows) und 100 MB (macOS) groß, weil sie Python und MarkItDown für den Import
+Die Pakete sind etwa 65 MB (Windows) und 100 MB (macOS) groß, weil sie Python und MarkItDown für den Import
 enthalten.
 
 ## Bedienung
@@ -95,6 +100,8 @@ Statuszeile behält den bisherigen Text.
   sehr große Excel-Dateien betreffen.
 
 ### Einstellungen
+
+![Einstellungen mit Sprache, Darstellung, Schriftgröße, Startansicht, Updates und den Versionen der Bausteine](docs/images/einstellungen.jpg)
 
 | Einstellung | Auswahl |
 |---|---|

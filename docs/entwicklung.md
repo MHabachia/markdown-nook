@@ -62,6 +62,7 @@ cargo test --manifest-path src-tauri/Cargo.toml -- --ignored
 | `src-tauri/src/navigation.rs` | Links im Standardbrowser öffnen |
 | `src-tauri/src/menu.rs` | Menü und Tastenkürzel |
 | `src-tauri/src/texts.rs` | Texte für Menü, Dialoge und Fehlermeldungen auf Deutsch und Englisch |
+| `src-tauri/python/convert.py` | Umwandlung im mitgelieferten Python: Inhalt prüfen, Speicher begrenzen |
 | `scripts/converter/` | Python und MarkItDown für das Paket zusammenstellen und prüfen |
 | `scripts/update-manifest.mjs` | Update-Datei `latest.json` für das Release |
 | `docs/adr/` | Wichtige Entscheidungen mit Begründung |
@@ -83,12 +84,18 @@ und eine Regel in `resolveLanguage`.
 
 GitHub Actions prüft jeden Pull Request und jeden Push auf `main`, außer wenn sich nur Doku ändert.
 Ein Tag baut die Pakete für Windows und macOS (Apple-Chips), prüft den Import darin und legt ein Release als
-Vorabversion an. Vorher die Version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` und `package.json`
-samt Lockfiles anpassen, dann auf `main`, mit der neuen Version statt `X.Y.Z`:
+Vorabversion an.
+
+Vorher per Pull Request die Version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` und `package.json`
+samt Lockfiles anpassen und den [Änderungsverlauf](../CHANGELOG.md) ergänzen. `main` nimmt keine direkten Pushes an.
+Danach auf `main`, mit der neuen Version statt `X.Y.Z`:
 
 ```bash
 git tag vX.Y.Z && git push origin vX.Y.Z
 ```
+
+Tags `v*` lassen sich nicht verschieben oder löschen, und die Dateien eines Release nicht austauschen. Ein Fehler
+braucht deshalb eine neue Version.
 
 Vor dem Signieren wartet der Lauf auf deine Freigabe in der GitHub-Umgebung `release`.
 
@@ -99,8 +106,15 @@ alle verteilt:
 gh release edit vX.Y.Z --prerelease=false --latest
 ```
 
-Hat GitHub gerade keinen freien Mac, bricht der Lauf ohne Release ab. Dann später nur die fehlgeschlagenen
-Teile neu starten ("Re-run failed jobs").
+Hat GitHub gerade keinen freien Mac, bricht der Lauf nach etwa 15 Minuten ohne Release ab ("not acquired by
+Runner"). Dann später nur die fehlgeschlagenen Teile neu starten, mit der Nummer des Laufs:
+
+```bash
+gh run rerun <Nummer> --failed
+```
+
+Betrifft das den Teil "Signieren", ist die Freigabe noch einmal nötig. Die Zwischenergebnisse liegen drei Tage bereit,
+danach müssen alle Teile neu laufen.
 
 ### Python und MarkItDown aktualisieren
 

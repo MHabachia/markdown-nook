@@ -1,8 +1,10 @@
 //! Laden und Speichern von Textdateien, unabhängig von Oberfläche und Tauri.
 
 use std::fs::{self, File, OpenOptions, Permissions};
+use std::hash::{BuildHasher, Hasher, RandomState};
 use std::io::{self, Read, Write};
 use std::path::Path;
+use std::sync::LazyLock;
 
 use crate::texts::Texts;
 
@@ -15,6 +17,71 @@ const MAX_SIZE: u64 = 20 * 1024 * 1024;
 pub struct Format {
     pub crlf: bool,
     pub bom: bool,
+}
+
+/// Inhalt einer Datei auf dem Datenträger als Länge und Prüfsumme. Erkennt versehentliche
+/// Änderungen, schützt nicht vor Angriffen und gilt nur bis zum Ende des Programms.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fingerprint {
+    length: u64,
+    hash: u64,
+}
+
+impl Fingerprint {
+    /// Liefert `None`, wenn es die Datei nicht gibt.
+    fn of_file(path: &Path) -> io::Result<Option<Self>> {
+        match File::open(path) {
+            Ok(file) => Self::read(file).map(Some),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Liest in Stücken, weil die fremde Fassung beliebig groß sein kann.
+    fn read(mut source: impl Read) -> io::Result<Self> {
+        const CHUNK: u64 = 64 * 1024;
+        static STATE: LazyLock<RandomState> = LazyLock::new(RandomState::new);
+
+        let mut hasher = STATE.build_hasher();
+        let mut length = 0;
+        let mut chunk = Vec::new();
+        loop {
+            // Füllt jedes Stück ganz, sonst hinge die Prüfsumme von der Aufteilung ab.
+            chunk.clear();
+            let count = source.by_ref().take(CHUNK).read_to_end(&mut chunk)?;
+            if count == 0 {
+                break;
+            }
+            hasher.write(&chunk);
+            length += count as u64;
+        }
+        Ok(Self {
+            length,
+            hash: hasher.finish(),
+        })
+    }
+}
+
+/// Eine geladene Datei, siehe `decode`.
+#[derive(Debug)]
+pub struct Loaded {
+    pub text: String,
+    pub format: Format,
+    pub fingerprint: Fingerprint,
+}
+
+/// Was ein anderes Programm mit der offenen Datei gemacht hat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Conflict {
+    Changed,
+    Missing,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Resolution {
+    Write,
+    SaveAs,
+    Cancel,
 }
 
 #[derive(Debug)]
@@ -45,11 +112,17 @@ pub fn describe(error: &io::Error, texts: &Texts) -> String {
 }
 
 /// Liest eine Datei, siehe `decode`.
-pub fn load(path: &Path) -> Result<(String, Format), DocumentError> {
+pub fn load(path: &Path) -> Result<Loaded, DocumentError> {
     let bytes = read_limited(path, MAX_SIZE)
         .map_err(DocumentError::Read)?
         .ok_or(DocumentError::TooLarge)?;
-    decode(bytes)
+    let fingerprint = Fingerprint::read(&bytes[..]).map_err(DocumentError::Read)?;
+    let (text, format) = decode(bytes)?;
+    Ok(Loaded {
+        text,
+        format,
+        fingerprint,
+    })
 }
 
 /// Liefert `None`, wenn die Datei größer als `limit` Byte ist.
@@ -60,10 +133,40 @@ pub fn read_limited(path: &Path, limit: u64) -> io::Result<Option<Vec<u8>>> {
     Ok((bytes.len() as u64 <= limit).then_some(bytes))
 }
 
+/// Ruft `ask` auf, wenn die Datei nicht mehr dem Stand `known` entspricht. Danach wird erneut
+/// verglichen, weil sie sich während der Frage wieder ändern kann.
+pub fn resolve_conflicts(
+    path: &Path,
+    known: Fingerprint,
+    text: &str,
+    format: Format,
+    mut ask: impl FnMut(Conflict) -> Resolution,
+) -> Result<Resolution, DocumentError> {
+    let new = Fingerprint::read(&encode(text, format)[..]).map_err(DocumentError::Write)?;
+    let mut accepted = Some(known);
+    loop {
+        let found = Fingerprint::of_file(path).map_err(DocumentError::Write)?;
+        if found == accepted || found == Some(new) {
+            return Ok(Resolution::Write);
+        }
+        let conflict = match found {
+            Some(_) => Conflict::Changed,
+            None => Conflict::Missing,
+        };
+        match ask(conflict) {
+            Resolution::Write => accepted = found,
+            other => return Ok(other),
+        }
+    }
+}
+
 /// Ersetzt die Datei erst, wenn der neue Inhalt vollständig geschrieben ist.
 /// So bleibt bei einem Fehler die alte Fassung erhalten.
-pub fn save(path: &Path, text: &str, format: Format) -> Result<(), DocumentError> {
-    replace_file(path, &encode(text, format)).map_err(DocumentError::Write)
+pub fn save(path: &Path, text: &str, format: Format) -> Result<Fingerprint, DocumentError> {
+    let bytes = encode(text, format);
+    replace_file(path, &bytes)
+        .and_then(|()| Fingerprint::read(&bytes[..]))
+        .map_err(DocumentError::Write)
 }
 
 /// Der Text enthält danach nur `\n` als Zeilenende.
@@ -240,8 +343,113 @@ mod tests {
         assert_eq!(fs::read(&path).unwrap(), b"eins\r\n");
 
         save(&path, "zwei\n", format).unwrap();
-        assert_eq!(load(&path).unwrap(), ("zwei\n".to_string(), format));
+        let loaded = load(&path).unwrap();
+        assert_eq!((loaded.text.as_str(), loaded.format), ("zwei\n", format));
         assert_eq!(dir.entries(), 1);
+    }
+
+    /// Speichert "neu" und liefert die gestellten Fragen und das Ergebnis.
+    fn resolve(path: &Path, known: Fingerprint, answer: Resolution) -> (Vec<Conflict>, Resolution) {
+        let mut asked = Vec::new();
+        let result = resolve_conflicts(path, known, "neu", Format::default(), |conflict| {
+            asked.push(conflict);
+            answer
+        });
+        (asked, result.unwrap())
+    }
+
+    #[test]
+    fn does_not_ask_about_unchanged_files() {
+        let dir = TestDir::new("unchanged");
+        let path = dir.file("notiz.md");
+        // Gemischte Zeilenenden werden beim Speichern vereinheitlicht, sind aber keine Änderung.
+        for original in ["", "alt", "\u{feff}a\r\nb\r\nc\n"] {
+            fs::write(&path, original).unwrap();
+            let known = load(&path).unwrap().fingerprint;
+            // Ein Abgleich schreibt oft denselben Inhalt mit neuer Zeit.
+            fs::write(&path, original).unwrap();
+            let result = resolve(&path, known, Resolution::Cancel);
+            assert_eq!(result, (vec![], Resolution::Write));
+        }
+
+        let known = save(&path, "a\nb", Format::default()).unwrap();
+        let result = resolve(&path, known, Resolution::Cancel);
+        assert_eq!(result, (vec![], Resolution::Write));
+    }
+
+    #[test]
+    fn asks_about_changed_and_missing_files() {
+        let dir = TestDir::new("changed");
+        let path = dir.file("notiz.md");
+        let known = save(&path, "alt", Format::default()).unwrap();
+        for answer in [Resolution::Write, Resolution::SaveAs, Resolution::Cancel] {
+            for changed in ["ALT", "länger als vorher", ""] {
+                fs::write(&path, changed).unwrap();
+                let result = resolve(&path, known, answer);
+                assert_eq!(result, (vec![Conflict::Changed], answer));
+                assert_eq!(fs::read_to_string(&path).unwrap(), changed);
+            }
+            fs::remove_file(&path).unwrap();
+            let result = resolve(&path, known, answer);
+            assert_eq!(result, (vec![Conflict::Missing], answer));
+        }
+    }
+
+    #[test]
+    fn does_not_ask_if_the_file_already_has_the_new_text() {
+        let dir = TestDir::new("same");
+        let path = dir.file("notiz.md");
+        let known = save(&path, "alt", Format::default()).unwrap();
+        fs::write(&path, "neu").unwrap();
+        let result = resolve(&path, known, Resolution::Cancel);
+        assert_eq!(result, (vec![], Resolution::Write));
+    }
+
+    #[test]
+    fn asks_again_if_the_file_changes_during_the_question() {
+        let dir = TestDir::new("again");
+        let path = dir.file("notiz.md");
+        let known = save(&path, "alt", Format::default()).unwrap();
+        fs::write(&path, "fremd").unwrap();
+        let mut asked = Vec::new();
+        let result = resolve_conflicts(&path, known, "neu", Format::default(), |conflict| {
+            asked.push(conflict);
+            if asked.len() == 1 {
+                fs::remove_file(&path).unwrap();
+            }
+            Resolution::Write
+        });
+        assert_eq!(result.unwrap(), Resolution::Write);
+        assert_eq!(asked, [Conflict::Changed, Conflict::Missing]);
+    }
+
+    #[test]
+    fn does_not_write_if_the_file_cannot_be_compared() {
+        let dir = TestDir::new("compare");
+        let path = dir.file("notiz.md");
+        let known = save(&path, "alt", Format::default()).unwrap();
+        fs::remove_file(&path).unwrap();
+        // Ein Ordner lässt sich auf keinem System als Datei lesen.
+        fs::create_dir(&path).unwrap();
+        let result = resolve_conflicts(&path, known, "neu", Format::default(), |_| {
+            panic!("fragt nicht")
+        });
+        assert!(matches!(result, Err(DocumentError::Write(_))));
+    }
+
+    #[test]
+    fn fingerprint_does_not_depend_on_the_size_of_the_reads() {
+        struct Slow<'a>(&'a [u8]);
+        impl Read for Slow<'_> {
+            fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+                let count = buffer.len().min(777);
+                self.0.read(&mut buffer[..count])
+            }
+        }
+        let bytes = vec![7; 200_000];
+        let whole = Fingerprint::read(&bytes[..]).unwrap();
+        assert_eq!(Fingerprint::read(Slow(&bytes)).unwrap(), whole);
+        assert_ne!(Fingerprint::read(&bytes[1..]).unwrap(), whole);
     }
 
     #[test]
@@ -285,6 +493,10 @@ mod tests {
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
         symlink(&path, &link).unwrap();
 
+        let known = load(&link).unwrap().fingerprint;
+        fs::write(&path, "fremd").unwrap();
+        let (asked, _) = resolve(&link, known, Resolution::Write);
+        assert_eq!(asked, [Conflict::Changed]);
         save(&link, "neu", Format::default()).unwrap();
 
         assert!(fs::symlink_metadata(&link).unwrap().is_symlink());

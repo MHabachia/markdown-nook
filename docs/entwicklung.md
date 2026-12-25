@@ -59,6 +59,7 @@ cargo test --manifest-path src-tauri/Cargo.toml -- --ignored
 | `src-tauri/src/convert.rs` | Import mit MarkItDown |
 | `src-tauri/src/updates.rs` | Updates suchen und installieren |
 | `src-tauri/src/images.rs` | Zugriff auf lokale Bilder |
+| `src-tauri/src/quit.rs` | Nachfrage beim Beenden durch macOS |
 | `src-tauri/src/navigation.rs` | Links im Standardbrowser öffnen |
 | `src-tauri/src/menu.rs` | Menü und Tastenkürzel |
 | `src-tauri/src/texts.rs` | Texte für Menü, Dialoge und Fehlermeldungen auf Deutsch und Englisch |
@@ -98,6 +99,9 @@ Tags `v*` lassen sich nicht verschieben oder löschen, und die Dateien eines Rel
 braucht deshalb eine neue Version.
 
 Vor dem Signieren wartet der Lauf auf deine Freigabe in der GitHub-Umgebung `release`.
+
+Auf dem Mac dabei von Hand prüfen, ob die App mit ungespeichertem Text beim Beenden über das Dock-Symbol nachfragt.
+Das hängt vom Aufbau einer fremden Bibliothek ab, siehe [ADR 0005](adr/0005-beenden-auf-macos.md).
 
 Vorabversionen erreichen niemanden über die Update-Suche. Nach der Prüfung von Hand wird das Update so an
 alle verteilt:

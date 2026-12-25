@@ -1,6 +1,6 @@
 [package]
 name = "markdown-nook"
-version = "1.1.1"
+version = "1.2.0"
 edition = "2021"
 rust-version = "1.94"
 license = "MIT"
@@ -21,3 +21,7 @@ tauri-plugin-dialog = "2.9.0"
 tauri-plugin-opener = "2.7.3"
 # Nur Fehlerkorrekturen: `configure_client` hängt an der Version von reqwest im Plugin.
 tauri-plugin-updater = "~2.14.1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Dieselbe Version wie in tao, siehe `quit.rs`.
+objc2 = "0.6.5"

@@ -52,6 +52,15 @@ pub struct Texts {
     pub discard: &'static str,
     pub cancel: &'static str,
 
+    pub changed_title: &'static str,
+    /// Steht vor und nach dem Dateinamen.
+    pub changed_question: (&'static str, &'static str),
+    pub overwrite: &'static str,
+    pub missing_title: &'static str,
+    /// Steht vor und nach dem Dateinamen.
+    pub missing_question: (&'static str, &'static str),
+    pub create_again: &'static str,
+
     pub not_opened: &'static str,
     pub not_saved: &'static str,
     pub not_utf8: &'static str,
@@ -104,6 +113,19 @@ const GERMAN: Texts = Texts {
     discard: "Nicht speichern",
     cancel: "Abbrechen",
 
+    changed_title: "Datei wurde geändert",
+    changed_question: (
+        "Ein anderes Programm hat „",
+        "“ geändert. Beim Überschreiben gehen diese Änderungen verloren.",
+    ),
+    overwrite: "Überschreiben",
+    missing_title: "Datei nicht gefunden",
+    missing_question: (
+        "„",
+        "“ gibt es am bisherigen Ort nicht mehr. Die Datei wurde gelöscht, umbenannt oder verschoben.",
+    ),
+    create_again: "Neu anlegen",
+
     not_opened: "Die Datei konnte nicht geöffnet werden:",
     not_saved: "Die Datei konnte nicht gespeichert werden:",
     not_utf8: "Sie ist kein UTF-8-Text.",
@@ -154,6 +176,19 @@ const ENGLISH: Texts = Texts {
     unsaved_question: ("Do you want to save the changes to “", "”?"),
     discard: "Don’t Save",
     cancel: "Cancel",
+
+    changed_title: "File Has Changed",
+    changed_question: (
+        "Another program has changed “",
+        "”. Overwriting it will discard those changes.",
+    ),
+    overwrite: "Overwrite",
+    missing_title: "File Not Found",
+    missing_question: (
+        "“",
+        "” is no longer in its original location. It was deleted, renamed or moved.",
+    ),
+    create_again: "Create Again",
 
     not_opened: "The file could not be opened:",
     not_saved: "The file could not be saved:",

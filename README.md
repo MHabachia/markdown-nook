@@ -76,6 +76,9 @@ bei jedem Klick die Ebene: 1, 2, 3, keine.
 
 Ein "•" im Fenstertitel und die Statuszeile zeigen ungespeicherte Änderungen an.
 
+Hat ein anderes Programm die offene Datei geändert, gelöscht oder verschoben, fragt die App beim Speichern nach,
+statt sie zu überschreiben.
+
 ### Dateien aus Finder und Explorer öffnen
 
 Markdown Nook steht für `.md`, `.markdown`, `.mdown` und `.mkd` unter "Öffnen mit".
@@ -123,8 +126,8 @@ Systemen und sonst Englisch. Knöpfe in den Dateidialogen folgen immer dem Betri
   nicht aus dem Internet, und nur bis 50 MB. Dafür muss die Datei gespeichert sein.
 - HTML in Markdown-Dateien wird als Text angezeigt.
 - Links auf andere Dateien haben keine Funktion.
-- macOS: Beenden über das Dock-Symbol oder durch Abmelden fragt **nicht** nach
-  ungespeicherten Änderungen.
+- Windows: Abmelden oder Herunterfahren fragt **nicht** nach ungespeicherten Änderungen.
+- macOS: Bei ungespeicherten Änderungen bricht die Rückfrage Abmelden, Neustart und Ausschalten ab. Danach erneut auslösen.
 
 ## Sicherheit
 

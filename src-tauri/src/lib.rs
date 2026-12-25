@@ -4,6 +4,8 @@ mod document;
 mod images;
 mod menu;
 mod navigation;
+#[cfg(target_os = "macos")]
+mod quit;
 #[cfg(test)]
 mod test_dir;
 mod texts;
@@ -48,6 +50,11 @@ pub fn run() {
             }
         })
         .setup(|app| {
+            // Ohne die Nachfrage ist die App trotzdem brauchbar, deshalb kein Abbruch.
+            #[cfg(target_os = "macos")]
+            if let Err(error) = quit::ask_before_terminating(app.handle()) {
+                eprintln!("Beenden über das Dock fragt nicht nach: {error}");
+            }
             // macOS übergibt Dateien als Ereignis, andere Systeme als Startargument.
             if cfg!(not(target_os = "macos")) {
                 if let Some(path) = std::env::args_os().nth(1) {
@@ -93,10 +100,21 @@ fn open_from_system(app: &AppHandle, urls: &[tauri::Url]) {
     };
     app.state::<AppState>().request_document(path);
     send_action(app, OPEN_REQUESTED);
-    if let Some(window) = app.get_webview_window("main") {
-        if let Err(error) = window.unminimize() {
-            eprintln!("Fenster konnte nicht gezeigt werden: {error}");
-        }
+    show_window(app);
+}
+
+/// Beim Abmelden kann die App ausgeblendet, minimiert oder im Hintergrund sein.
+#[cfg(target_os = "macos")]
+fn show_window(app: &AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let result = app
+        .show()
+        .and_then(|()| window.unminimize())
+        .and_then(|()| window.set_focus());
+    if let Err(error) = result {
+        eprintln!("Fenster konnte nicht gezeigt werden: {error}");
     }
 }
 
@@ -104,6 +122,8 @@ fn open_from_system(app: &AppHandle, urls: &[tauri::Url]) {
 fn ask_before_closing(app: &AppHandle) -> bool {
     let unsaved = app.state::<AppState>().has_unsaved_changes();
     if unsaved {
+        #[cfg(target_os = "macos")]
+        show_window(app);
         send_action(app, menu::QUIT);
     }
     unsaved

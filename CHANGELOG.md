@@ -2,6 +2,12 @@
 
 Die Pakete liegen bei den [Releases](https://github.com/MHabachia/markdown-nook/releases).
 
+## 1.2.0
+
+**Schutz vor Datenverlust**
+- Beim Speichern warnt die App, wenn ein anderes Programm die Datei geändert, gelöscht oder verschoben hat.
+- Mac: Auch beim Beenden über das Dock-Symbol und beim Abmelden fragt die App nach ungespeicherten Änderungen.
+
 ## 1.1.1 (24.12.2026)
 
 **Import**

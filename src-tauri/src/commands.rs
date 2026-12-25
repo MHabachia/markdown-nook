@@ -12,15 +12,23 @@ use tauri_plugin_dialog::{
 };
 
 use crate::convert::{self, ConvertError, Import};
-use crate::document::{self, Format};
+use crate::document::{self, Conflict, Fingerprint, Format, Resolution};
 use crate::menu;
 use crate::texts::{Language, Texts};
 
 const EXTENSIONS: &[&str] = &["md", "markdown", "mdown", "mkd", "txt"];
 
+#[derive(Clone)]
+struct OpenFile {
+    path: PathBuf,
+    /// Stand beim Laden oder letzten Speichern, um fremde Änderungen zu erkennen.
+    fingerprint: Fingerprint,
+}
+
 #[derive(Clone, Default)]
 struct OpenDocument {
-    path: Option<PathBuf>,
+    /// Fehlt, solange das Dokument nie gespeichert wurde.
+    file: Option<OpenFile>,
     /// Name für ein importiertes Dokument, das noch keinen Pfad hat.
     suggested_name: Option<String>,
     format: Format,
@@ -28,9 +36,9 @@ struct OpenDocument {
 
 impl OpenDocument {
     fn name(&self, texts: &Texts) -> String {
-        self.path
-            .as_deref()
-            .and_then(|path| path.file_name())
+        self.file
+            .as_ref()
+            .and_then(|file| file.path.file_name())
             .map(|name| name.to_string_lossy().into_owned())
             .or_else(|| self.suggested_name.clone())
             .unwrap_or_else(|| texts.untitled.to_string())
@@ -53,7 +61,7 @@ impl AppState {
     }
 
     pub fn document_path(&self) -> Option<PathBuf> {
-        self.document().path.clone()
+        self.document().file.as_ref().map(|file| file.path.clone())
     }
 
     pub fn request_document(&self, path: PathBuf) {
@@ -68,13 +76,16 @@ impl AppState {
 
     /// Lädt die Datei und macht sie zum offenen Dokument. Bei einem Fehler bleibt das bisherige.
     fn load_document(&self, path: &Path) -> Result<String, String> {
-        let (text, format) = document::load(path).map_err(|error| error.message(self.texts()))?;
+        let loaded = document::load(path).map_err(|error| error.message(self.texts()))?;
         *self.document() = OpenDocument {
-            path: Some(path.to_path_buf()),
+            file: Some(OpenFile {
+                path: path.to_path_buf(),
+                fingerprint: loaded.fingerprint,
+            }),
             suggested_name: None,
-            format,
+            format: loaded.format,
         };
-        Ok(text)
+        Ok(loaded.text)
     }
 
     pub fn cancel_import(&self) {
@@ -203,15 +214,28 @@ pub async fn save_document(
     choose_path: bool,
 ) -> Result<bool, String> {
     let current = state.document().clone();
-    let path = match &current.path {
-        Some(path) if !choose_path => path.clone(),
+    let texts = state.texts();
+    let resolution = match &current.file {
+        Some(file) if !choose_path => document::resolve_conflicts(
+            &file.path,
+            file.fingerprint,
+            &text,
+            current.format,
+            |conflict| ask_about_conflict(&window, texts, &current.name(texts), conflict),
+        )
+        .map_err(|error| error.message(texts))?,
+        _ => Resolution::SaveAs,
+    };
+    let path = match (resolution, &current.file) {
+        (Resolution::Cancel, _) => return Ok(false),
+        (Resolution::Write, Some(file)) => file.path.clone(),
         _ => {
             let Some(selected) = window
                 .dialog()
                 .file()
                 .set_parent(&window)
                 .add_filter("Markdown", EXTENSIONS)
-                .set_file_name(current.name(state.texts()))
+                .set_file_name(current.name(texts))
                 .blocking_save_file()
             else {
                 return Ok(false);
@@ -219,9 +243,64 @@ pub async fn save_document(
             selected.into_path().map_err(|error| error.to_string())?
         }
     };
-    document::save(&path, &text, current.format).map_err(|error| error.message(state.texts()))?;
-    state.document().path = Some(path);
+    let fingerprint =
+        document::save(&path, &text, current.format).map_err(|error| error.message(texts))?;
+    state.document().file = Some(OpenFile { path, fingerprint });
     Ok(true)
+}
+
+fn ask_about_conflict(
+    window: &WebviewWindow,
+    texts: &Texts,
+    name: &str,
+    conflict: Conflict,
+) -> Resolution {
+    let (title, (before, after), write) = match conflict {
+        Conflict::Changed => (texts.changed_title, texts.changed_question, texts.overwrite),
+        Conflict::Missing => (
+            texts.missing_title,
+            texts.missing_question,
+            texts.create_again,
+        ),
+    };
+    let message = format!("{before}{name}{after}");
+    // Vorn steht die Vorauswahl, deshalb der Weg, bei dem nichts verloren geht.
+    match ask(window, title, message, [texts.save_as, write, texts.cancel]) {
+        Answer::First => Resolution::SaveAs,
+        Answer::Second => Resolution::Write,
+        Answer::Cancel => Resolution::Cancel,
+    }
+}
+
+enum Answer {
+    First,
+    Second,
+    Cancel,
+}
+
+/// Die letzte der drei Antworten ist der Abbruch.
+fn ask(window: &WebviewWindow, title: &str, message: String, answers: [&str; 3]) -> Answer {
+    let [first, second, cancel] = answers;
+    let result = window
+        .dialog()
+        .message(message)
+        .title(title)
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::YesNoCancelCustom(
+            first.into(),
+            second.into(),
+            cancel.into(),
+        ))
+        .parent(window)
+        .blocking_show_with_result();
+    match result {
+        MessageDialogResult::Yes => Answer::First,
+        MessageDialogResult::No => Answer::Second,
+        MessageDialogResult::Custom(label) if label == first => Answer::First,
+        MessageDialogResult::Custom(label) if label == second => Answer::Second,
+        // Alles Unklare gilt als Abbruch, damit nie versehentlich Text verloren geht.
+        _ => Answer::Cancel,
+    }
 }
 
 /// Liefert `false`, wenn der Dialog abgebrochen wurde.
@@ -285,25 +364,11 @@ pub async fn ask_about_unsaved_changes(
     let texts = state.texts();
     let (before, after) = texts.unsaved_question;
     let message = format!("{before}{}{after}", state.document().name(texts));
-    let result = window
-        .dialog()
-        .message(message)
-        .title(texts.unsaved_title)
-        .kind(MessageDialogKind::Warning)
-        .buttons(MessageDialogButtons::YesNoCancelCustom(
-            texts.save.into(),
-            texts.discard.into(),
-            texts.cancel.into(),
-        ))
-        .parent(&window)
-        .blocking_show_with_result();
-    Ok(match result {
-        MessageDialogResult::Yes => UnsavedChoice::Save,
-        MessageDialogResult::No => UnsavedChoice::Discard,
-        MessageDialogResult::Custom(label) if label == texts.save => UnsavedChoice::Save,
-        MessageDialogResult::Custom(label) if label == texts.discard => UnsavedChoice::Discard,
-        // Alles Unklare gilt als Abbruch, damit nie versehentlich Text verloren geht.
-        _ => UnsavedChoice::Cancel,
+    let answers = [texts.save, texts.discard, texts.cancel];
+    Ok(match ask(&window, texts.unsaved_title, message, answers) {
+        Answer::First => UnsavedChoice::Save,
+        Answer::Second => UnsavedChoice::Discard,
+        Answer::Cancel => UnsavedChoice::Cancel,
     })
 }
 
@@ -345,7 +410,7 @@ fn show_status(window: &WebviewWindow, state: &AppState) -> Result<DocumentStatu
         let document = state.document();
         DocumentStatus {
             name: document.name(state.texts()),
-            is_new: document.path.is_none(),
+            is_new: document.file.is_none(),
         }
     };
     window
